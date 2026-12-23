@@ -1,0 +1,23 @@
+create database civic_sense
+use civic_sense;
+
+CREATE TABLE Users (
+    id  BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+
+    unique_id CHAR(36) NOT NULL UNIQUE,
+
+    name VARCHAR(100) ,
+    email VARCHAR(255) NOT NULL UNIQUE,
+    password VARCHAR(255) NOT NULL,
+
+    role ENUM('CITIZEN', 'OFFICER', 'ADMIN')
+        NOT NULL DEFAULT 'CITIZEN',
+
+    is_verified  BOOLEAN  NOT NULL  DEFAULT FALSE,
+    is_active BOOLEAN  NOT NULL  DEFAULT TRUE,
+
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ON UPDATE CURRENT_TIMESTAMP
+);
