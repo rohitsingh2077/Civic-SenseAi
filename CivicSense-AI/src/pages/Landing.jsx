@@ -1,16 +1,11 @@
-import React, { useState, useRef } from 'react';
-import { MapPin, Shield, TrendingUp, Users, Eye, EyeOff } from 'lucide-react';
+import { useState, useRef } from 'react';
+import { Shield, Eye, EyeOff } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-
-const FEATURES = [
-  { icon: '📸', title: 'AI-Powered Reporting', desc: 'Upload a photo and Gemini AI instantly categorizes and analyzes your issue.' },
-  { icon: '🗺️', title: 'Live Issue Map', desc: 'See all community issues on an interactive map with real-time status updates.' },
-  { icon: '✅', title: 'Community Verification', desc: 'Neighbors verify issues together, ensuring only real problems get escalated.' },
-  { icon: '🏆', title: 'Earn Rewards', desc: 'Gain XP, unlock badges, and climb the leaderboard for civic participation.' },
-];
+import { apiFetch } from '../api';
+import OtpForm from '../components/otpForm';
 
 export default function Landing({ onLogin }) {
-  const { loginWithGoogle, loginWithEmail, loginAsOfficer } = useAuth();
+  const { loginWithEmail, loginAsOfficer } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPass, setShowPass] = useState(false);
@@ -18,37 +13,61 @@ export default function Landing({ onLogin }) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [authRole, setAuthRole] = useState('citizen');
+  const [otpEmail, setOtpEmail] = useState('');
+  const [success, setSuccess] = useState('');
   const emailInputRef = useRef(null);
 
   const handleTopNavClick = (isLoginView) => {
     setIsLogin(isLoginView);
+    setOtpEmail('');
+    setError('');
+    setSuccess('');
     setTimeout(() => {
       emailInputRef.current?.focus();
     }, 50);
   };
 
-  const handleGoogle = async () => {
-    setLoading(true);
-    const user = await loginWithGoogle();
-    setLoading(false);
-    onLogin?.(user);
+  const handleGoogle = () => {
+    setError('Google sign-in is not set up yet. Please use your email and password.');
   };
 
   const handleEmail = async (e) => {
     e.preventDefault();
-    if (!email || !password) { setError('Please fill in all fields.'); return; }
+    if (!email.trim() || !password) { setError('Please fill in all fields.'); return; }
     setLoading(true);
     setError('');
-    const user = await loginWithEmail(email, password);
-    setLoading(false);
-    onLogin?.(user);
+    setSuccess('');
+    try {
+      if (isLogin) {
+        const user = await loginWithEmail(email.trim(), password);
+        onLogin?.(user);
+      } else {
+        const normalizedEmail = email.trim().toLowerCase();
+        await apiFetch('/auth/register', {
+          method: 'POST',
+          body: JSON.stringify({ email: normalizedEmail, password }),
+        });
+        setEmail(normalizedEmail);
+        setOtpEmail(normalizedEmail);
+      }
+    } catch (err) {
+      setError(err.message || 'Authentication failed. Please try again.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleOfficerLogin = async () => {
     setLoading(true);
-    const user = await loginAsOfficer();
-    setLoading(false);
-    onLogin?.(user);
+    setError('');
+    try {
+      const user = await loginAsOfficer(email.trim(), password);
+      onLogin?.(user);
+    } catch (err) {
+      setError(err.message || 'Officer login failed. Please try again.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -89,10 +108,26 @@ export default function Landing({ onLogin }) {
           </div>
 
           <div className="auth-title">
-            {authRole === 'citizen' ? 'Discover your neighborhood' : 'Official Login Portal'}
+            {otpEmail ? 'Verify your email' : authRole === 'citizen' ? 'Discover your neighborhood' : 'Official Login Portal'}
           </div>
 
-          {authRole === 'citizen' ? (
+          {otpEmail ? (
+            <>
+              {success && (
+                <div role="status" style={{ background: 'var(--status-resolved-bg)', color: 'var(--status-resolved)', padding: '10px 14px', borderRadius: 'var(--radius-md)', fontSize: 13, marginTop: 16 }}>
+                  {success}
+                </div>
+              )}
+              <OtpForm
+                email={otpEmail}
+                onVerified={() => {
+                  setOtpEmail('');
+                  setIsLogin(true);
+                  setSuccess('Email verified. Log in with your email and password.');
+                }}
+              />
+            </>
+          ) : authRole === 'citizen' ? (
             <>
 
           {/* Google Button */}
@@ -111,8 +146,13 @@ export default function Landing({ onLogin }) {
           {/* Email Form */}
           <form onSubmit={handleEmail}>
             {error && (
-              <div style={{ background: 'var(--status-open-bg)', color: 'var(--status-open)', padding: '10px 14px', borderRadius: 'var(--radius-md)', fontSize: 13, marginBottom: 16 }}>
+              <div role="alert" style={{ background: 'var(--status-open-bg)', color: 'var(--status-open)', padding: '10px 14px', borderRadius: 'var(--radius-md)', fontSize: 13, marginBottom: 16 }}>
                 {error}
+              </div>
+            )}
+            {success && (
+              <div role="status" style={{ background: 'var(--status-resolved-bg)', color: 'var(--status-resolved)', padding: '10px 14px', borderRadius: 'var(--radius-md)', fontSize: 13, marginBottom: 16 }}>
+                {success}
               </div>
             )}
 
@@ -163,12 +203,17 @@ export default function Landing({ onLogin }) {
               style={{ width: '100%', justifyContent: 'center', padding: '14px', fontSize: '15px', borderRadius: 'var(--radius-full)' }}
               disabled={loading}
             >
-              {loading ? <span className="spinner" /> : 'Continue'}
+              {loading ? <span className="spinner" /> : isLogin ? 'Log in' : 'Create account'}
             </button>
           </form>
           </>
           ) : (
             <form onSubmit={(e) => { e.preventDefault(); handleOfficerLogin(); }} style={{ textAlign: 'center' }}>
+              {error && (
+                <div role="alert" style={{ background: 'var(--status-open-bg)', color: 'var(--status-open)', padding: '10px 14px', borderRadius: 'var(--radius-md)', fontSize: 13, marginBottom: 16 }}>
+                  {error}
+                </div>
+              )}
               <Shield size={48} color="var(--primary)" style={{ marginBottom: 16 }} />
               <p style={{ color: 'var(--text-secondary)', marginBottom: 20, fontSize: 14 }}>
                 Access the city management dashboard.

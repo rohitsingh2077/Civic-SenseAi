@@ -1,5 +1,6 @@
-import { db } from "../configs/sql.js";
+
 import { hashToken } from "../configs/jwtToken.js";
+import { redis } from "../configs/redis.js";
 
 export const userLogout = async (req, res) => {
     try {
@@ -8,16 +9,9 @@ export const userLogout = async (req, res) => {
         if (refreshToken) {
             const refreshTokenHash = hashToken(refreshToken);
 
-            await db.execute(
-                `UPDATE usersessions
-                 SET revoked_at = NOW()
-                 WHERE refresh_token_hash = ?
-                 AND revoked_at IS NULL`,
-                [refreshTokenHash]
-            );
+            await redis.del(`session:${refreshTokenHash}`);
         }
 
-        // Clear refresh token cookie
         res.clearCookie("refreshToken", {
             httpOnly: true,
             secure: process.env.NODE_ENV === "production",

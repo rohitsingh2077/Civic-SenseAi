@@ -1,6 +1,8 @@
 import { db } from "../configs/sql.js";
 import bcrypt from "bcrypt";
 import { randomUUID } from "crypto";
+import { redis } from "../configs/redis.js";
+
 
 import {
     generateAccessToken,
@@ -75,15 +77,17 @@ export const userLogin = async (req, res) => {
         //Store HASH of refresh token in database
         const refreshTokenHash = hashToken(refreshToken);
 
-        await db.execute(
-            `INSERT INTO usersessions
-             (unique_id, user_id, refresh_token_hash, expires_at)
-             VALUES (?, ?, ?, DATE_ADD(NOW(), INTERVAL 7 DAY))`,
-            [
-                randomUUID(),
-                user.id,
-                refreshTokenHash
-            ]
+        const userId = user.unique_id;
+        const sessionId = crypto.randomUUID();
+
+        await redis.set(
+            `session:${sessionId}`,
+            JSON.stringify({
+                userId: userId,
+                role: user.role,
+                isVerified: user.is_verified
+            }),
+            { ex: 7 * 24 * 60 * 60 }
         );
 
         //Set refresh token in HttpOnly cookie
