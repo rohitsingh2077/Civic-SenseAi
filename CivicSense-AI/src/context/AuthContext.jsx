@@ -1,83 +1,68 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import { createContext, useContext, useState } from 'react';
+import { apiFetch } from '../api';
 
 const AuthContext = createContext(null);
 
-// Mock auth for demo — replace with real Firebase Auth
-export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
+function getSavedUser() {
+  if (!localStorage.getItem('civicsense_access_token')) return null;
 
-  useEffect(() => {
-    // Check localStorage for persisted demo user
+  try {
     const savedUser = localStorage.getItem('civicsense_user');
-    if (savedUser) {
-      setUser(JSON.parse(savedUser));
+    return savedUser ? JSON.parse(savedUser) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function AuthProvider({ children }) {
+  const [user, setUser] = useState(getSavedUser);
+  const loading = false;
+
+  const authenticate = async (email, password, officerOnly = false) => {
+    const response = await apiFetch('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+    const account = response.user;
+    if (!account?.email || !account.unique_id) {
+      throw new Error('The server returned an incomplete user profile.');
     }
-    setLoading(false);
-  }, []);
+    const role = ['ADMIN', 'OFFICER'].includes(account.role) ? 'admin' : undefined;
 
-  const loginWithGoogle = async () => {
-    // Demo login — in production use Firebase Google Auth
-    const demoUser = {
-      uid: 'demo-user-001',
-      email: 'citizen@example.com',
-      displayName: 'Shivam Kumar',
-      photoURL: null,
-      xp: 340,
-      level: 'Community Champion',
-      reportsCount: 12,
-      verifiedCount: 28,
-      badges: ['First Reporter', 'Verified Hero', '10 Reports Club'],
-      joinedAt: '2024-01-15',
-      neighborhood: 'Sector 15, Noida'
-    };
-    setUser(demoUser);
-    localStorage.setItem('civicsense_user', JSON.stringify(demoUser));
-    return demoUser;
-  };
+    if (officerOnly && role !== 'admin') {
+      throw new Error('This account does not have officer access.');
+    }
 
-  const loginWithEmail = async (email, password) => {
-    const demoUser = {
-      uid: 'demo-user-001',
-      email,
-      displayName: email.split('@')[0].replace(/[^a-zA-Z]/g, ' ').trim() || 'Citizen',
-      photoURL: null,
-      xp: 120,
-      level: 'Active Reporter',
-      reportsCount: 4,
-      verifiedCount: 9,
-      badges: ['First Reporter'],
-      joinedAt: new Date().toISOString().split('T')[0],
-      neighborhood: 'Your Neighborhood'
-    };
-    setUser(demoUser);
-    localStorage.setItem('civicsense_user', JSON.stringify(demoUser));
-    return demoUser;
-  };
-
-  const loginAsOfficer = async () => {
-    const demoAdmin = {
-      uid: 'admin-001',
-      email: 'officer@city.gov.in',
-      displayName: 'A. Sharma (Municipal Officer)',
-      role: 'admin',
+    const authenticatedUser = {
+      uid: account.unique_id,
+      email: account.email,
+      displayName: account.name || account.email.split('@')[0],
+      role,
       photoURL: null,
       xp: 0,
-      level: 'Admin',
+      level: role === 'admin' ? 'Admin' : 'Citizen',
       reportsCount: 0,
       verifiedCount: 0,
       badges: [],
-      joinedAt: '2020-05-10',
-      neighborhood: 'City Headquarters'
+      joinedAt: new Date().toISOString().split('T')[0],
+      neighborhood: 'Your Neighborhood',
     };
-    setUser(demoAdmin);
-    localStorage.setItem('civicsense_user', JSON.stringify(demoAdmin));
-    return demoAdmin;
+
+    setUser(authenticatedUser);
+    localStorage.setItem('civicsense_user', JSON.stringify(authenticatedUser));
+    if (response.accessToken) {
+      localStorage.setItem('civicsense_access_token', response.accessToken);
+    }
+    return authenticatedUser;
   };
+
+  const loginWithEmail = (email, password) => authenticate(email, password);
+  const loginAsOfficer = (email, password) => authenticate(email, password, true);
 
   const logout = () => {
     setUser(null);
     localStorage.removeItem('civicsense_user');
+    localStorage.removeItem('civicsense_access_token');
   };
 
   const updateUserXP = (points) => {
@@ -88,7 +73,7 @@ export function AuthProvider({ children }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, loginWithGoogle, loginWithEmail, loginAsOfficer, logout, updateUserXP }}>
+    <AuthContext.Provider value={{ user, loading, loginWithEmail, loginAsOfficer, logout, updateUserXP }}>
       {children}
     </AuthContext.Provider>
   );
